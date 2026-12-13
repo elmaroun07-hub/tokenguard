@@ -107,8 +107,9 @@ function runAudit(priceTable, callsArr, extraArgs = [], promptBody = "Classify t
   }
 }
 
+// Verified "today", so the 45-day age check never fails the suite as the calendar moves.
 const OK_TABLE = {
-  _verified: "2026-08-10",
+  _verified: new Date().toISOString().slice(0, 10),
   models: {
     big: { provider: "x", type: "chat", inputPerMTok: 5, outputPerMTok: 25 },
     small: { provider: "x", type: "chat", inputPerMTok: 0.2, outputPerMTok: 1 },
@@ -418,4 +419,14 @@ test("duplicate prompt+model entries are fatal and name every colliding index", 
     assert.ok(r.stderr.includes(i), `every colliding index must be named; missing ${i} in: ${r.stderr}`);
   }
   assert.ok(!r.stderr.includes("[1]"), "a non-colliding entry must not be reported");
+});
+
+test("a table verified more than 45 days ago is refused unless --stale-ok", () => {
+  const t = JSON.parse(JSON.stringify(OK_TABLE));
+  t._verified = new Date(Date.now() - 46 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const rows = [{ prompt: "a.md", model: "big", callsPerMonth: 10, avgOutputTokens: 5 }];
+  const refused = runAudit(t, rows);
+  assert.notStrictEqual(refused.code, 0);
+  assert.match(refused.stderr, /beyond the 45-day limit/);
+  assert.strictEqual(runAudit(t, rows, ["--stale-ok"]).code, 0);
 });
